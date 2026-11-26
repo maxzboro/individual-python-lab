@@ -8,7 +8,7 @@ import queue
 import pyqtgraph as pqtg
 from math import sin
 from globals import *
-from tools import CursorTool
+from tools import *
 import struct
 
 class MainWindow(pswidg.QMainWindow):
@@ -35,6 +35,7 @@ class MainWindow(pswidg.QMainWindow):
         self.cwindow = None
         self.fmtEditor = None
         self.rateDiag = None
+        self.fltEditor = None
 
         self.setWindowTitle("Multichannel Experimental Data Reader")
         primaryContainer = pswidg.QWidget()
@@ -47,6 +48,7 @@ class MainWindow(pswidg.QMainWindow):
         toolsMenu = menubar.addMenu('Інструменти')
 
         toolsMenu.addAction("Курсори").triggered.connect(self.summonCursorTool) # Cursor picker and analyzer tool
+        toolsMenu.addAction("Фільтри").triggered.connect(self.summonFilterTool) # Data filtering tool
 
         fileMenu.addAction('Вийти').triggered.connect(self.close)
 
@@ -54,6 +56,14 @@ class MainWindow(pswidg.QMainWindow):
         # Items that start with asterisks are set to be default.
         # Fun fact: the previous implementation used up twice as much lines of code and was more confusing to maintain.
         self.uartConfigs: dict[str, QActionGroup] = {}
+
+        self.filterComponents: list[list[Filter]] = [ # first index - channel index, second index - filter index
+            [Filter(), Filter(), Filter()],
+            [Filter(), Filter(), Filter()],
+            [Filter(), Filter(), Filter()],
+            [Filter(), Filter(), Filter()],
+        ]
+        self.filterCompositions = ['','','','']
 
         uartgen_dict = {
             'Port': ('*'+DISCONNECT_LITERAL, TESTING_LITERAL),
@@ -251,6 +261,10 @@ class MainWindow(pswidg.QMainWindow):
         self.curtool = CursorTool(self)
         self.curtool.show()
 
+    def summonFilterTool(self) -> None:
+        self.fltEditor = FilterTool(self)
+        self.fltEditor.show()
+
     def refreshUART(self) -> None:
         """Updates the portCBox combobox to reflect the amount of UARTs available."""
         uarts = [DISCONNECT_LITERAL, TESTING_LITERAL]
@@ -305,7 +319,7 @@ class MainWindow(pswidg.QMainWindow):
 
     def closeEvent(self, event):
         self.commandQueue.put_nowait('$QUIT')
-        for win in [self.curtool,self.cwindow,self.fmtEditor,self.rateDiag]:
+        for win in [self.curtool,self.cwindow,self.fmtEditor,self.rateDiag,self.fltEditor]:
             if win: win.close()
         return super().closeEvent(event)
 
