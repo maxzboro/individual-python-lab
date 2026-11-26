@@ -25,7 +25,7 @@ class CursorTool(pswidg.QMainWindow):
         self.componentGrid.addWidget(self.syncCheckBox,0,0)
 
         col = 0
-        for heading in ['Назва каналу', 'Позиція 1', 'Позиція 2', 'Значення']:
+        for heading in ['Назва каналу', '🔻Позиція 1', '◽Позиція 2', 'Значення']:
             label = pswidg.QLabel(heading)
             label.setFont(boldFont)
             self.componentGrid.addWidget(label, 1, col)
@@ -161,3 +161,138 @@ class CursorTool(pswidg.QMainWindow):
             component['cur1'].setData([],[])
             component['cur2'].setData([],[])
         return super().closeEvent(event)
+
+class Filter:
+    FILTER_ARGS_AND_TYPES = {
+        "Low-Pass": {
+            'Апроксимація_approx': 'Баттерворта',
+            'Порядок_N': '1',
+            'Частота зрізу_fC': '1'
+        },
+        "High-Pass": {
+            'Апроксимація_approx': 'Баттерворта',
+            'Порядок_N': '1',
+            'Частота зрізу_fC': '1'
+        },
+        "Смуговий": {
+            'Апроксимація_approx': 'Баттерворта',
+            'Порядок_N': '1',
+            'Нижня частота_fL': '1',
+            'Верхня частота_fH': '1',
+        },
+        "Режекторний": {
+            'Апроксимація_approx': 'Баттерворта',
+            'Порядок_N': '1',
+            'Нижня частота_fL': '1',
+            'Верхня частота_fH': '1',
+        },
+        "Вимкнено": {}
+    }
+    def __init__(self, type='Вимкнено'):
+        self.type = type
+        self.argdict = {}
+    
+    def argdictFmt(self) -> list[str]:
+        """Returns a list with argument names for each filter type."""
+        return self.FILTER_ARGS_AND_TYPES[self.type].keys()
+
+    def resetArgdict(self) -> None:
+        """Resets the filter's argument dictionary to default."""
+        new_argdict = {}
+        for argname in self.FILTER_ARGS_AND_TYPES[self.type]:
+            key = argname.split('_')[1]
+            new_argdict[key] = self.FILTER_ARGS_AND_TYPES[self.type][argname]
+        self.argdict = new_argdict
+
+    def __repr__(self):
+        return f"<Filter type {self.type}, argdict {self.argdict}>"
+
+class FilterTool(pswidg.QMainWindow):
+    def __init__(self, mainwindow: pswidg.QMainWindow) -> None:
+        super().__init__()
+        self.mainwindow = mainwindow
+        self.setWindowTitle('Інструмент "Фільтри"')
+        self.channelConfigurers: list[pswidg.QHBoxLayout] = []
+
+        primaryContainer = pswidg.QWidget()
+
+        primaryVLayout = pswidg.QVBoxLayout(primaryContainer)
+        primaryVLayout.setAlignment(Qt.AlignmentFlag.AlignTop)
+
+        # Channel selector
+        chnlSelectorLayout = pswidg.QHBoxLayout()
+        chnlSelectorLayout.setAlignment(Qt.AlignmentFlag.AlignLeft)
+        chnlSelectorLayout.addWidget(pswidg.QLabel("Вибір каналу для редагування: "))
+        self.chnlSelectorCBox = pswidg.QComboBox()
+        self.chnlSelectorCBox.addItems(['1', '2', '3', '4'])
+        self.chnlSelectorCBox.setFixedWidth(INPUT_FIELDS_W)
+        self.chnlSelectorCBox.currentIndexChanged.connect(self.changeChannel)
+        chnlSelectorLayout.addWidget(self.chnlSelectorCBox)
+
+        # Channel selector integration
+        primaryVLayout.addLayout(chnlSelectorLayout)
+        self.typeCBoxes: list[pswidg.QComboBox] = [None, None, None]
+        for i in range(3):
+            primaryVLayout.addWidget(pswidg.QLabel("Фільтр "+"ABC"[i], font=importantFont))
+            chnlConfigurer = pswidg.QHBoxLayout()
+            chnlConfigurer.setAlignment(Qt.AlignmentFlag.AlignLeft)
+            chnlConfigurer.addWidget(pswidg.QLabel("Тип: "))
+            self.typeCBoxes[i] = pswidg.QComboBox()
+            self.typeCBoxes[i].filterIndex = i
+            self.typeCBoxes[i].whoami = 'type'
+            self.typeCBoxes[i].setFixedWidth(INPUT_FIELDS_W*1.5)
+            self.typeCBoxes[i].addItems(Filter.FILTER_ARGS_AND_TYPES.keys())
+            self.typeCBoxes[i].textActivated.connect(self.updateFilter)
+            chnlConfigurer.addWidget(self.typeCBoxes[i])
+            primaryVLayout.addLayout(chnlConfigurer)
+            self.channelConfigurers.append(chnlConfigurer)
+
+        self.changeChannel()
+        self.setCentralWidget(primaryContainer)
+
+    def changeChannel(self) -> None:
+        chnlIndex = self.chnlSelectorCBox.currentIndex()
+        if(chnlIndex>=len(self.mainwindow.channelComponents)): return
+        # Filters A, B, C updating
+        for i in range(3):
+            curFilter: Filter = self.mainwindow.filterComponents[chnlIndex][i]
+
+            while(item := self.channelConfigurers[i].itemAt(2)):
+                item.wid.deleteLater()
+                self.channelConfigurers[i].removeItem(item)
+
+            for argument in curFilter.argdictFmt():
+                argspec = argument.split('_')
+                self.channelConfigurers[i].addWidget(pswidg.QLabel(argspec[0]+':'))
+                if argspec[1] == 'approx':
+                    element = pswidg.QComboBox()
+                    element.addItems(['Баттерворта', 'Чебишева І', 'Чебишева ІІ'])
+                    element.setCurrentText(curFilter.argdict["approx"])
+                    element.currentTextChanged.connect(self.updateFilter)
+                    element.isLineEdit = False
+                    element.setFixedWidth(INPUT_FIELDS_W*1.5)
+                else:
+                    element = pswidg.QLineEdit()
+                    element.setValidator(positDoublesOnly) # it is HIGHLY unlikely that negative parameters will be needed
+                    element.setText(str(curFilter.argdict[argspec[1]]))
+                    element.textChanged.connect(self.updateFilter)
+                    element.isLineEdit = True
+                    element.setFixedWidth(INPUT_FIELDS_W)
+                element.whoami = argspec[1]
+                element.filterIndex = i
+                self.channelConfigurers[i].addWidget(element)
+
+
+            self.typeCBoxes[i].setCurrentText(curFilter.type)
+
+        print(self.mainwindow.filterComponents[chnlIndex])
+            
+    def updateFilter(self) -> None:
+        sender = self.sender()
+        if(sender.whoami == 'type'):
+            self.mainwindow.filterComponents[self.chnlSelectorCBox.currentIndex()][sender.filterIndex].type = sender.currentText()
+            self.mainwindow.filterComponents[self.chnlSelectorCBox.currentIndex()][sender.filterIndex].resetArgdict()
+            self.changeChannel()
+        else:
+            self.mainwindow.filterComponents[self.chnlSelectorCBox.currentIndex()][sender.filterIndex].argdict[sender.whoami] = sender.text() if sender.isLineEdit else sender.currentText()
+        print(self.mainwindow.filterComponents[self.chnlSelectorCBox.currentIndex()])
