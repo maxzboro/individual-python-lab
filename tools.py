@@ -2,6 +2,10 @@ import PySide6.QtWidgets as pswidg
 from PySide6.QtGui import Qt, QFont
 from PySide6.QtCore import QTimer
 from globals import *
+print("Bear with us, importing scipy.signal...")
+import scipy.signal
+import numpy as np
+print("Done importing.")
 
 boldFont = QFont()
 boldFont.setBold(True)
@@ -167,37 +171,42 @@ class Filter:
         "Low-Pass": {
             'Апроксимація_approx': 'Баттерворта',
             'Порядок_N': '1',
-            'Частота зрізу_fC': '1'
+            'Частота зрізу (Гц)_fC': '1',
+            'Пульсація/зріз (дБ)_cheby': '1'
         },
         "High-Pass": {
             'Апроксимація_approx': 'Баттерворта',
             'Порядок_N': '1',
-            'Частота зрізу_fC': '1'
+            'Частота зрізу (Гц)_fC': '1',
+            'Пульсація/зріз (дБ)_cheby': '1'
         },
         "Смуговий": {
             'Апроксимація_approx': 'Баттерворта',
             'Порядок_N': '1',
-            'Нижня частота_fL': '1',
-            'Верхня частота_fH': '1',
+            'Нижня частота (Гц)_fL': '1',
+            'Верхня частота (Гц)_fH': '1',
+            'Пульсація/зріз (дБ)_cheby': '1'
         },
         "Режекторний": {
             'Апроксимація_approx': 'Баттерворта',
             'Порядок_N': '1',
-            'Нижня частота_fL': '1',
-            'Верхня частота_fH': '1',
+            'Нижня частота (Гц)_fL': '1',
+            'Верхня частота (Гц)_fH': '1',
+            'Пульсація/зріз (дБ)_cheby': '1'
         },
         "Вимкнено": {}
     }
     def __init__(self, type='Вимкнено'):
         self.type = type
         self.argdict = {}
+        self.lastError = ''
     
     def argdictFmt(self) -> list[str]:
         """Returns a list with argument names for each filter type."""
         return self.FILTER_ARGS_AND_TYPES[self.type].keys()
 
     def resetArgdict(self) -> None:
-        """Resets the filter's argument dictionary to default."""
+        """Resets the filter's argdict to (usually a new) default."""
         new_argdict = {}
         for argname in self.FILTER_ARGS_AND_TYPES[self.type]:
             key = argname.split('_')[1]
@@ -206,6 +215,37 @@ class Filter:
 
     def __repr__(self):
         return f"<Filter type {self.type}, argdict {self.argdict}>"
+
+    def applyFilter(self, dataIn: np.ndarray, sampling_f: float) -> np.ndarray:
+        TYPE_LOCALE = {
+            "Low-Pass": 'lowpass',
+            "High-Pass": 'highpass',
+            "Смуговий": 'bandpass',
+            "Режекторний": 'bandstop'
+        }
+
+        try:
+            freqParam = qtfloat(self.argdict.get('fC', '-1'))
+            if freqParam == -1:
+                freqParam = [qtfloat(self.argdict['fL']), qtfloat(self.argdict['fH'])]
+
+            match self.argdict['approx']: # Stub functionality for testing the Composer
+                case "Баттерворта":
+                    b, a = scipy.signal.butter(qtint(self.argdict['N']), freqParam, TYPE_LOCALE[self.type], fs=sampling_f)
+                case "Чебишева І":
+                    b, a = scipy.signal.cheby1(qtint(self.argdict['N']), qtfloat(self.argdict['cheby']), freqParam, TYPE_LOCALE[self.type], fs=sampling_f)
+                case "Чебишева ІІ":
+                    b, a = scipy.signal.cheby2(qtint(self.argdict['N']), qtfloat(self.argdict['cheby']), freqParam, TYPE_LOCALE[self.type], fs=sampling_f)
+
+            self.lastError = ''
+            return scipy.signal.lfilter(b, a, dataIn)
+
+        except ValueError as err:
+            self.lastError = str(err)
+            return np.empty(0)
+
+        except KeyError:
+            return dataIn
 
 class FilterTool(pswidg.QMainWindow):
     def __init__(self, mainwindow: pswidg.QMainWindow) -> None:
@@ -247,12 +287,58 @@ class FilterTool(pswidg.QMainWindow):
             primaryVLayout.addLayout(chnlConfigurer)
             self.channelConfigurers.append(chnlConfigurer)
 
+        # Making the Filter Composer
+        primaryVLayout.addWidget(pswidg.QLabel('Композитор фільтрів', font=importantFont))
+        self.composerBox = pswidg.QTextEdit()
+        primaryVLayout.addWidget(self.composerBox)
+        self.errorBar = pswidg.QLabel('✅ Все добре.')
+        primaryVLayout.addWidget(self.errorBar)
+
+        # Error flags
+        self.errorFlags = {
+            "composer": [False, 'Недійсні символи в Композиторі.'],
+            "filter0": [False, 'Недійсні параметри фільтра A.'],
+            "filter1": [False, 'Недійсні параметри фільтра B.'],
+            "filter2": [False, 'Недійсні параметри фільтра C.'],
+        }
+
         self.changeChannel()
         self.setCentralWidget(primaryContainer)
+        self.composerBox.textChanged.connect(self.updateComposer)
+
+        self.autoErrorCheck = QTimer(self)
+        self.autoErrorCheck.setInterval(500)
+        self.autoErrorCheck.timeout.connect(self.getFilterErrors)
+        self.autoErrorCheck.start()
+
+    def getFilterErrors(self) -> None:
+        i = 0
+        for filt in self.mainwindow.filterComponents[self.chnlSelectorCBox.currentIndex()]:
+            lastError = filt.lastError
+            self.errorFlags[f'filter{i}'] = [bool(lastError), f'Фільтр {"ABC"[i]}: '+lastError]
+            i+=1
+        for couple in self.errorFlags.values():
+            if couple[0]: 
+                self.errorBar.setText('🛑 '+couple[1])
+                break
+        else:
+            self.errorBar.setText('✅ Все добре.')
+        # print(self.errorFlags)
+
+    def setErrorFlag(self, fname: str, istrue: bool) -> None:
+        self.errorFlags[fname][0] = istrue
+
+    def updateComposer(self) -> None:
+        comptext = self.composerBox.toPlainText()
+        for x in comptext:
+            if not x.upper() in "ABC\n":
+                self.setErrorFlag("composer", True)
+                return
+        self.setErrorFlag("composer", False)
+        self.mainwindow.filterCompositions[self.chnlSelectorCBox.currentIndex()] = comptext
 
     def changeChannel(self) -> None:
         chnlIndex = self.chnlSelectorCBox.currentIndex()
-        if(chnlIndex>=len(self.mainwindow.channelComponents)): return
         # Filters A, B, C updating
         for i in range(3):
             curFilter: Filter = self.mainwindow.filterComponents[chnlIndex][i]
@@ -282,9 +368,9 @@ class FilterTool(pswidg.QMainWindow):
                 element.filterIndex = i
                 self.channelConfigurers[i].addWidget(element)
 
-
             self.typeCBoxes[i].setCurrentText(curFilter.type)
 
+        self.composerBox.setText(self.mainwindow.filterCompositions[chnlIndex])
         print(self.mainwindow.filterComponents[chnlIndex])
             
     def updateFilter(self) -> None:

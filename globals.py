@@ -1,4 +1,6 @@
 from PySide6.QtGui import QIntValidator, QDoubleValidator, QFont
+import numpy as np
+import pyqtgraph as pqtg
 
 # Global aesthetic configs
 INPUT_FIELDS_W = 80
@@ -15,6 +17,12 @@ doublesOnly = QDoubleValidator() # Uses commas as float separator
 importantFont = QFont()
 importantFont.setBold(True)
 importantFont.setPointSize(14)
+
+def qtfloat(a: str) -> float:
+    return float(a.replace(',', '.'))
+
+def qtint(a: str) -> int:
+    return int(a.split(',')[0])
 
 BINARY_FORMATS = {
     'short': 'h',

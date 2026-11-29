@@ -5,11 +5,12 @@ import serial
 from serial.tools.list_ports import comports
 from time import sleep
 import queue
-import pyqtgraph as pqtg
 from math import sin
 from globals import *
 from tools import *
 import struct
+import random
+import colorsys
 
 class MainWindow(pswidg.QMainWindow):
     def __init__(self) -> None:
@@ -64,6 +65,9 @@ class MainWindow(pswidg.QMainWindow):
             [Filter(), Filter(), Filter()],
         ]
         self.filterCompositions = ['','','','']
+        self.filterPlots: list[list[pqtg.PlotDataItem]] = [
+            [],[],[],[] # updated by filter compositions
+        ]
 
         uartgen_dict = {
             'Port': ('*'+DISCONNECT_LITERAL, TESTING_LITERAL),
@@ -165,7 +169,7 @@ class MainWindow(pswidg.QMainWindow):
                 for i in range(min(len(dataIn), nChannels)):
                     try:
                         inputRaw = float(dataIn[i]) # to raise ValueError as early as possible in case of wrong data
-                        self.channelComponents[i]['data'].append(inputRaw)
+                        self.channelComponents[i]['data'] = np.append(self.channelComponents[i]['data'], inputRaw)
                         self.updateChannelData(i)
                         self.status.showMessage('Дані прийнято без помилок.')
                     except ValueError:
@@ -178,14 +182,39 @@ class MainWindow(pswidg.QMainWindow):
     
     def updateChannelData(self, i: int) -> None:
         """Updates the given channel's data graph."""
-        if len(self.channelComponents[i]['data']) == 0: return
+        size = len(self.channelComponents[i]['data'])
+        if size == 0: return
         scaling = self.channelComponents[i]['scale']
         zeroOffset = self.channelComponents[i]['zeroOffset']
 
-        xAxis = [x/(self.channelComponents[i]['discr'] if self.channelComponents[i]['discr'] else 1) for x in range(len(self.channelComponents[i]['data']))]
-        yAxis = [y*scaling+zeroOffset for y in self.channelComponents[i]['data']]
+        # xAxis = [x/(self.channelComponents[i]['discr'] if self.channelComponents[i]['discr'] else 1) for x in range(len(self.channelComponents[i]['data']))]
+        safeDiscr = self.channelComponents[i]['discr'] if self.channelComponents[i]['discr'] else 1
+        
+        xAxis = np.linspace(0, (size-1)/safeDiscr, size)
+        yAxis = self.channelComponents[i]['data']*scaling+zeroOffset
 
-        maxtime = (len(self.channelComponents[i]['data'])-1)/self.channelComponents[i]['discr']
+        nComps = len(tuple(filter(None, self.filterCompositions[i].split('\n')))) # makes me want to swear
+
+        # creating additional plots, probably wont lag cause it is done rarely
+        if nComps>len(self.filterPlots[i]):
+            for j in range(len(self.filterPlots[i]), nComps):
+                colArr = np.array(colorsys.hsv_to_rgb(j/6%1, 1, 1))
+                col = pqtg.mkPen(colArr*255) # eye blesser
+                self.filterPlots[i].append(self.channelComponents[i]['graph'].plot(np.empty(0), np.empty(0), pen=col, name=f'Композиція {j+1}'))
+
+        elif nComps<len(self.filterPlots[i]):
+            for j in range(nComps, len(self.filterPlots[i])):
+                self.filterPlots[i][nComps].setData(np.empty(0), np.empty(0))
+                del self.filterPlots[i][nComps]
+
+        for index, composition in enumerate(self.filterCompositions[i].split('\n')):
+            if(not composition): continue
+            yAxisFiltered = yAxis
+            for filter_ in composition.upper():
+                yAxisFiltered = self.filterComponents[i][ord(filter_)-65].applyFilter(yAxisFiltered, safeDiscr)
+            self.filterPlots[i][index].setData(xAxis, yAxisFiltered)
+
+        maxtime = (size-1)/self.channelComponents[i]['discr']
 
         tw0 = process_time_window(self.channelComponents[i]['timeWindow0'], maxtime)
         tw1 = process_time_window(self.channelComponents[i]['timeWindow1'], maxtime)
@@ -219,9 +248,13 @@ class MainWindow(pswidg.QMainWindow):
         graph.setLabel('left', 'Величина, од.')
         graph.setLabel('bottom', 'Час, сек.')
         graph.showGrid(True, True)
-        line = graph.plot([],[])
-        cur1 = graph.plot([],[], symbol='t')
-        cur2 = graph.plot([],[], symbol='s')
+        graph.addLegend()
+        line = graph.plot(np.empty(0), np.empty(0), name='Дані')
+        cur1 = graph.plot(np.empty(0), np.empty(0), symbol='t', name='Курсор 1')
+        cur2 = graph.plot(np.empty(0), np.empty(0), symbol='s', name='Курсор 2')
+        line.setSkipFiniteCheck(True) # It is highly doubtful that a device (e.g. a sensor) will give NaN or inf data
+        cur1.setSkipFiniteCheck(True)
+        cur2.setSkipFiniteCheck(True)
 
         configSummoner = pswidg.QPushButton("Налаштувати...")
         configSummoner.setFixedWidth(INPUT_FIELDS_W*2)
@@ -243,11 +276,11 @@ class MainWindow(pswidg.QMainWindow):
             "unit": "од.",
             "graph": graph,
             "line": line,
-            "data": [],
+            "data": np.ndarray((0)),
             "timeWindow0": 0,
             "timeWindow1": None,
             "cur1": cur1,
-            "cur2": cur2
+            "cur2": cur2,
         }
         line.getViewBox().register(f'Канал №{ident+1}')
         self.channelComponents.append(compdict)
@@ -498,18 +531,18 @@ class ConfigWindow(pswidg.QMainWindow):
         chName = self.sub_chName.text()
         tw0 = self.sub_timeWindow0.text()
         tw1 = self.sub_timeWindow1.text()
-        if discr: self.mainwindow.channelComponents[self.channelNum]['discr'] = float(discr.replace(',', '.'))
-        if scale: self.mainwindow.channelComponents[self.channelNum]['scale'] = float(scale.replace(',', '.'))
-        if zeroOffset: self.mainwindow.channelComponents[self.channelNum]['zeroOffset'] = float(zeroOffset.replace(',', '.'))
+        if discr: self.mainwindow.channelComponents[self.channelNum]['discr'] = qtfloat(discr)
+        if scale: self.mainwindow.channelComponents[self.channelNum]['scale'] = qtfloat(scale)
+        if zeroOffset: self.mainwindow.channelComponents[self.channelNum]['zeroOffset'] = qtfloat(zeroOffset)
         if unit: 
             self.mainwindow.channelComponents[self.channelNum]['unit'] = unit
             self.mainwindow.channelComponents[self.channelNum]['graph'].setLabel('left', f"Величина, {unit}")
         if chName: 
             self.mainwindow.channelComponents[self.channelNum]['chName'].setText(chName)
             self.mainwindow.channelComponents[self.channelNum]['line'].getViewBox().register(chName) # FIXME works poorly with renaming channels
-        if tw0: self.mainwindow.channelComponents[self.channelNum]['timeWindow0'] = float(tw0.replace(',', '.'))
+        if tw0: self.mainwindow.channelComponents[self.channelNum]['timeWindow0'] = qtfloat(tw0)
         else: self.mainwindow.channelComponents[self.channelNum]['timeWindow0'] = 0
-        if tw1: self.mainwindow.channelComponents[self.channelNum]['timeWindow1'] = float(tw1.replace(',', '.'))
+        if tw1: self.mainwindow.channelComponents[self.channelNum]['timeWindow1'] = qtfloat(tw1)
         else: self.mainwindow.channelComponents[self.channelNum]['timeWindow1'] = None
         self.mainwindow.updateChannelData(self.channelNum)
 
