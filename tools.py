@@ -25,11 +25,11 @@ class CursorTool(pswidg.QMainWindow):
         container = pswidg.QWidget()
         self.componentGrid = pswidg.QGridLayout(container)
         self.componentGrid.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.syncCheckBox = pswidg.QCheckBox('Синхронізувати')
+        self.syncCheckBox = pswidg.QCheckBox('Синхрон.')
         self.componentGrid.addWidget(self.syncCheckBox,0,0)
 
         col = 0
-        for heading in ['Назва каналу', '🔻Позиція 1', '◽Позиція 2', 'Значення']:
+        for heading in ['Назва каналу', '🔻Поз. 1', '◽Поз. 2', 'Комп. 1', 'Комп. 2', 'Знач.']:
             label = pswidg.QLabel(heading)
             label.setFont(boldFont)
             self.componentGrid.addWidget(label, 1, col)
@@ -42,9 +42,9 @@ class CursorTool(pswidg.QMainWindow):
         self.cursorComponents = []
 
         self.compare1 = pswidg.QComboBox()
-        self.compare1.setFixedWidth(INPUT_FIELDS_W)
+        self.compare1.setFixedWidth(INPUT_FIELDS_W*0.8)
         self.compare2 = pswidg.QComboBox()
-        self.compare2.setFixedWidth(INPUT_FIELDS_W)
+        self.compare2.setFixedWidth(INPUT_FIELDS_W*0.8)
         comparisonValues = ['']
         for i in range(1,5):
             comparisonValues.append(f'{i}.1')
@@ -57,7 +57,7 @@ class CursorTool(pswidg.QMainWindow):
         self.componentGrid.addWidget(pswidg.QLabel('Порівняти:'), 6, 0)
         self.componentGrid.addWidget(self.compare1, 6, 1)
         self.componentGrid.addWidget(self.compare2, 6, 2)
-        self.componentGrid.addWidget(self.compareOut, 6, 3)
+        self.componentGrid.addWidget(self.compareOut, 6, 5)
         self.setCentralWidget(container)
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
 
@@ -75,14 +75,21 @@ class CursorTool(pswidg.QMainWindow):
             for i in range(current, required):
                 name = pswidg.QLabel(self.mainwindow.channelComponents[i]['chName'].text())
                 pos1 = pswidg.QLineEdit()
-                pos1.setFixedWidth(INPUT_FIELDS_W)
+                pos1.setFixedWidth(INPUT_FIELDS_W*0.8)
                 pos1.setValidator(doublesOnly)
                 pos2 = pswidg.QLineEdit()
-                pos2.setFixedWidth(INPUT_FIELDS_W)
+                pos2.setFixedWidth(INPUT_FIELDS_W*0.8)
                 pos2.setValidator(doublesOnly)
-                values = pswidg.QLabel("Значення: ---")
+                values = pswidg.QLabel("---")
 
-                widgets = [name, pos1, pos2, values, (None, None, None, None)]
+                flt1 = pswidg.QLineEdit()
+                flt1.setFixedWidth(INPUT_FIELDS_W*0.6)
+                flt1.setValidator(doublesOnly)
+                flt2 = pswidg.QLineEdit()
+                flt2.setFixedWidth(INPUT_FIELDS_W*0.6)
+                flt2.setValidator(doublesOnly)
+
+                widgets = [name, pos1, pos2, flt1, flt2, values, (None, None, None, None)]
                 col = 0
                 for widget in widgets[:-1]:
                     self.componentGrid.addWidget(widget, i+2, col)
@@ -99,9 +106,19 @@ class CursorTool(pswidg.QMainWindow):
                     component[1].setText(self.cursorComponents[0][1].text())
                     component[2].setText(self.cursorComponents[0][2].text())
 
-            if len(self.mainwindow.channelComponents[i]['data']) == 0: continue
+            source1 = self.mainwindow.channelComponents[i]['data']
+            source2 = self.mainwindow.channelComponents[i]['data']
+            if compos1 := component[3].text():
+                if int(compos1) < len(self.mainwindow.filterPlots[i]):
+                    source1 = self.mainwindow.filterPlots[i][int(compos1)].getData()[1]
 
-            maxtime = (len(self.mainwindow.channelComponents[i]['data'])-1)/self.mainwindow.channelComponents[i]['discr']
+            if compos2 := component[4].text():
+                if int(compos2) < len(self.mainwindow.filterPlots[i]):
+                    source2 = self.mainwindow.filterPlots[i][int(compos2)].getData()[1]
+            
+            if len(source1)*len(source2) == 0: continue
+
+            maxtime = (len(source1)-1)/self.mainwindow.channelComponents[i]['discr'] # it does not matter what source is used, they are all of the same len
             component[0].setText(self.mainwindow.channelComponents[i]['chName'].text())
 
             try:
@@ -117,9 +134,9 @@ class CursorTool(pswidg.QMainWindow):
             output = '---'
 
             if not pos1 is None:
-                val1 = self.mainwindow.channelComponents[i]['data'][int(pos1*self.mainwindow.channelComponents[i]['discr'])]
+                val1 = source1[int(pos1*self.mainwindow.channelComponents[i]['discr'])]
             if not pos2 is None:
-                val2 = self.mainwindow.channelComponents[i]['data'][int(pos2*self.mainwindow.channelComponents[i]['discr'])]
+                val2 = source2[int(pos2*self.mainwindow.channelComponents[i]['discr'])]
 
             if pos1 == None and pos2 != None:
                 output = f'{round(val2, 3)} {self.mainwindow.channelComponents[i]['unit']}'
@@ -137,8 +154,8 @@ class CursorTool(pswidg.QMainWindow):
                 self.mainwindow.channelComponents[i]['cur1'].setData([],[])
                 self.mainwindow.channelComponents[i]['cur2'].setData([],[])
 
-            component[3].setText(output)
-            component[4] = (pos1, val1, pos2, val2)
+            component[5].setText(output)
+            component[6] = (pos1, val1, pos2, val2)
         if(self.compare1.currentText() and self.compare2.currentText()):
             ch1 = int(self.compare1.currentText()[0])-1, int(self.compare1.currentText()[2])-1
             ch2 = int(self.compare2.currentText()[0])-1, int(self.compare2.currentText()[2])-1
@@ -148,10 +165,10 @@ class CursorTool(pswidg.QMainWindow):
             else:
                 comp1 = self.cursorComponents[ch1[0]]
                 comp2 = self.cursorComponents[ch2[0]]
-                pos1 = comp1[4][2*ch1[1]]
-                val1 = comp1[4][1+2*ch1[1]]
-                pos2 = comp2[4][2*ch2[1]]
-                val2 = comp2[4][1+2*ch2[1]]
+                pos1 = comp1[6][2*ch1[1]]
+                val1 = comp1[6][1+2*ch1[1]]
+                pos2 = comp2[6][2*ch2[1]]
+                val2 = comp2[6][1+2*ch2[1]]
 
                 if(pos1 is None or pos2 is None):
                     self.compareOut.setText('⚠️ Не існує курсора.')
@@ -336,6 +353,7 @@ class FilterTool(pswidg.QMainWindow):
                 return
         self.setErrorFlag("composer", False)
         self.mainwindow.filterCompositions[self.chnlSelectorCBox.currentIndex()] = comptext
+        self.mainwindow.updateChannelData(self.chnlSelectorCBox.currentIndex())
 
     def changeChannel(self) -> None:
         chnlIndex = self.chnlSelectorCBox.currentIndex()

@@ -9,7 +9,6 @@ from math import sin
 from globals import *
 from tools import *
 import struct
-import random
 import colorsys
 
 class MainWindow(pswidg.QMainWindow):
@@ -182,6 +181,7 @@ class MainWindow(pswidg.QMainWindow):
     
     def updateChannelData(self, i: int) -> None:
         """Updates the given channel's data graph."""
+        if i >= len(self.channelComponents): return
         size = len(self.channelComponents[i]['data'])
         if size == 0: return
         scaling = self.channelComponents[i]['scale']
@@ -193,18 +193,19 @@ class MainWindow(pswidg.QMainWindow):
         xAxis = np.linspace(0, (size-1)/safeDiscr, size)
         yAxis = self.channelComponents[i]['data']*scaling+zeroOffset
 
-        nComps = len(tuple(filter(None, self.filterCompositions[i].split('\n')))) # makes me want to swear
+        nComps = len(tuple(filter(None, self.filterCompositions[i].split('\n'))))
 
         # creating additional plots, probably wont lag cause it is done rarely
         if nComps>len(self.filterPlots[i]):
             for j in range(len(self.filterPlots[i]), nComps):
                 colArr = np.array(colorsys.hsv_to_rgb(j/6%1, 1, 1))
                 col = pqtg.mkPen(colArr*255) # eye blesser
-                self.filterPlots[i].append(self.channelComponents[i]['graph'].plot(np.empty(0), np.empty(0), pen=col, name=f'Композиція {j+1}'))
+                self.filterPlots[i].append(self.channelComponents[i]['graph'].plot(np.empty(0), np.empty(0), pen=col, name=f'Композиція {j}'))
 
         elif nComps<len(self.filterPlots[i]):
             for j in range(nComps, len(self.filterPlots[i])):
-                self.filterPlots[i][nComps].setData(np.empty(0), np.empty(0))
+                self.channelComponents[i]['legend'].removeItem(self.filterPlots[i][nComps])
+                self.filterPlots[i][nComps].clear()
                 del self.filterPlots[i][nComps]
 
         for index, composition in enumerate(self.filterCompositions[i].split('\n')):
@@ -248,7 +249,7 @@ class MainWindow(pswidg.QMainWindow):
         graph.setLabel('left', 'Величина, од.')
         graph.setLabel('bottom', 'Час, сек.')
         graph.showGrid(True, True)
-        graph.addLegend()
+        legend = graph.addLegend()
         line = graph.plot(np.empty(0), np.empty(0), name='Дані')
         cur1 = graph.plot(np.empty(0), np.empty(0), symbol='t', name='Курсор 1')
         cur2 = graph.plot(np.empty(0), np.empty(0), symbol='s', name='Курсор 2')
@@ -281,6 +282,7 @@ class MainWindow(pswidg.QMainWindow):
             "timeWindow1": None,
             "cur1": cur1,
             "cur2": cur2,
+            "legend": legend
         }
         line.getViewBox().register(f'Канал №{ident+1}')
         self.channelComponents.append(compdict)
@@ -318,7 +320,7 @@ class MainWindow(pswidg.QMainWindow):
             port_name = port.text()
             if port_name in to_remove:
                 if port_name == currentPort:
-                    self.disconnTrigger.trigger() # Previously impossible
+                    self.disconnTrigger.trigger()
                 self.uartConfigs['Port'].removeAction(port)
                 self.portSubmenu.removeAction(port)
 
