@@ -213,6 +213,13 @@ class Filter:
         },
         "Вимкнено": {}
     }
+
+    CHEBY_ARG_NAMES = {
+        "Баттерворта": "",
+        "Чебишева І": "Пульсація (дБ):",
+        "Чебишева ІІ": "Зріз (дБ):"
+    }
+
     def __init__(self, type='Вимкнено'):
         self.type = type
         self.argdict = {}
@@ -328,6 +335,9 @@ class FilterTool(pswidg.QMainWindow):
         self.autoErrorCheck.timeout.connect(self.getFilterErrors)
         self.autoErrorCheck.start()
 
+        self.chebyLabels = []
+        self.chebyEntries = []
+
     def getFilterErrors(self) -> None:
         i = 0
         for filt in self.mainwindow.filterComponents[self.chnlSelectorCBox.currentIndex()]:
@@ -358,6 +368,8 @@ class FilterTool(pswidg.QMainWindow):
     def changeChannel(self) -> None:
         chnlIndex = self.chnlSelectorCBox.currentIndex()
         # Filters A, B, C updating
+        self.chebyLabels = []
+        self.chebyEntries = []
         for i in range(3):
             curFilter: Filter = self.mainwindow.filterComponents[chnlIndex][i]
 
@@ -367,7 +379,8 @@ class FilterTool(pswidg.QMainWindow):
 
             for argument in curFilter.argdictFmt():
                 argspec = argument.split('_')
-                self.channelConfigurers[i].addWidget(pswidg.QLabel(argspec[0]+':'))
+                lbl = pswidg.QLabel(argspec[0]+':')
+                self.channelConfigurers[i].addWidget(lbl)
                 if argspec[1] == 'approx':
                     element = pswidg.QComboBox()
                     element.addItems(['Баттерворта', 'Чебишева І', 'Чебишева ІІ'])
@@ -382,6 +395,15 @@ class FilterTool(pswidg.QMainWindow):
                     element.textChanged.connect(self.updateFilter)
                     element.isLineEdit = True
                     element.setFixedWidth(INPUT_FIELDS_W)
+
+                if argspec[1] == 'cheby':
+                    self.chebyLabels.append(lbl)
+                    self.chebyEntries.append(element)
+                    lbl.setHidden(curFilter.argdict["approx"] == "Баттерворта")
+                    element.setHidden(curFilter.argdict["approx"] == "Баттерворта")
+                    lbl.setText(Filter.CHEBY_ARG_NAMES[curFilter.argdict["approx"]])
+                    lbl.filterIndex = i
+
                 element.whoami = argspec[1]
                 element.filterIndex = i
                 self.channelConfigurers[i].addWidget(element)
@@ -398,5 +420,14 @@ class FilterTool(pswidg.QMainWindow):
             self.mainwindow.filterComponents[self.chnlSelectorCBox.currentIndex()][sender.filterIndex].resetArgdict()
             self.changeChannel()
         else:
-            self.mainwindow.filterComponents[self.chnlSelectorCBox.currentIndex()][sender.filterIndex].argdict[sender.whoami] = sender.text() if sender.isLineEdit else sender.currentText()
+            text = sender.text() if sender.isLineEdit else sender.currentText()
+            self.mainwindow.filterComponents[self.chnlSelectorCBox.currentIndex()][sender.filterIndex].argdict[sender.whoami] = text
+            if sender.whoami == 'approx':
+                for x in self.chebyLabels:
+                    if x.filterIndex == sender.filterIndex: 
+                        x.setHidden(text == "Баттерворта")
+                        x.setText(Filter.CHEBY_ARG_NAMES[text])
+                for x in self.chebyEntries:
+                    if x.filterIndex == sender.filterIndex: 
+                        x.setHidden(text == "Баттерворта")
         print(self.mainwindow.filterComponents[self.chnlSelectorCBox.currentIndex()])
