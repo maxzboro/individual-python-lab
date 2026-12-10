@@ -1,11 +1,15 @@
 import PySide6.QtWidgets as pswidg
 from PySide6.QtGui import Qt, QFont
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTimer, QRunnable, Slot
 from globals import *
 print("Bear with us, importing scipy.signal...")
 import scipy.signal
 import numpy as np
 print("Done importing.")
+import serial
+import struct
+from math import sin
+from time import sleep
 
 boldFont = QFont()
 boldFont.setBold(True)
@@ -431,3 +435,54 @@ class FilterTool(pswidg.QMainWindow):
                     if x.filterIndex == sender.filterIndex: 
                         x.setHidden(text == "Баттерворта")
         print(self.mainwindow.filterComponents[self.chnlSelectorCBox.currentIndex()])
+
+class UARTWorker(QRunnable):
+    def __init__(self, mainwindow) -> None:
+        super().__init__()
+        self.mainwindow = mainwindow
+
+    @Slot()
+    def run(self) -> None:
+        isRunning = True
+        TestCounter = 1
+        isTesting = False
+        while isRunning:
+            try:
+                if not self.mainwindow.commandQueue.empty():
+                    command = self.mainwindow.commandQueue.get_nowait()
+                    self.mainwindow.serial.close()
+                    print(f'> {command}')
+                    match command:
+                        case '$CLOSE': isTesting = False
+                        case '$QUIT': isRunning = False
+                        case other:
+                            params = other.split()
+                            isTesting = params[0] == TESTING_LITERAL
+                            if(not isTesting):
+                                if(len(params) == 5):
+                                    self.mainwindow.serial = serial.Serial(
+                                        port=params[0],
+                                        baudrate=int(params[1]),
+                                        bytesize=int(params[2]),
+                                        parity=params[3],
+                                        stopbits=float(params[4]),
+                                        timeout=5
+                                    )
+
+                if(self.mainwindow.serial.is_open):
+                    databytes = self.mainwindow.serial.readline()
+                    self.mainwindow.dataQueue.put_nowait(databytes)
+                else:
+                    if isTesting:
+                        if self.mainwindow.isBinaryMode:
+                            fmt = ENDIAN_DICT[self.endianness]
+                            for x in self.mainwindow.binFormat:
+                                fmt+=x
+                            self.mainwindow.dataQueue.put_nowait(struct.pack(fmt, TestCounter, 1/TestCounter, TestCounter**2, sin(TestCounter*0.05)))
+                        else:
+                            self.mainwindow.dataQueue.put_nowait(bytes(f'{TestCounter} {1/TestCounter} {TestCounter**2} {sin(TestCounter*0.05)}', encoding='ascii'))
+                        TestCounter+=1
+                    sleep(0.1) # to prevent GUI performance sagging by the thread
+            except serial.SerialException as exc:
+                self.mainwindow.serial.close()
+                self.mainwindow.status.showMessage(f'⚠️ Помилка послідовного порту! {repr(exc)}')
