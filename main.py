@@ -37,6 +37,7 @@ class MainWindow(pswidg.QMainWindow):
         self.fmtEditor = None
         self.rateDiag = None
         self.fltEditor = None
+        self.csvdiag = None
 
         self.setWindowTitle("Multichannel Experimental Data Reader")
         primaryContainer = pswidg.QWidget()
@@ -49,8 +50,8 @@ class MainWindow(pswidg.QMainWindow):
         toolsMenu = menubar.addMenu('Інструменти')
 
         fileMenu.addAction("Зберегти сигнали").triggered.connect(self.saveSignalData)
-        fileMenu.addAction("Зберегти канали").triggered.connect(self.saveChannelConfigs)
         fileMenu.addAction("Зберегти фільтри").triggered.connect(self.saveFilterConfigs)
+        fileMenu.addAction("Завантажити сигнали").triggered.connect(self.loadSignalData)
 
         toolsMenu.addAction("Курсори").triggered.connect(self.summonCursorTool) # Cursor picker and analyzer tool
         toolsMenu.addAction("Фільтри").triggered.connect(self.summonFilterTool) # Data filtering tool
@@ -255,7 +256,7 @@ class MainWindow(pswidg.QMainWindow):
         graph.setLabel('bottom', 'Час, сек.')
         graph.showGrid(True, True)
         legend = graph.addLegend()
-        line = graph.plot(np.empty(0), np.empty(0), name='Дані')
+        line = graph.plot(np.empty(0), np.empty(0), name='Дані', symbol='o')
         cur1 = graph.plot(np.empty(0), np.empty(0), symbol='t', name='Курсор 1')
         cur2 = graph.plot(np.empty(0), np.empty(0), symbol='s', name='Курсор 2')
         line.setSkipFiniteCheck(True) # It is highly doubtful that a device (e.g. a sensor) will give NaN or inf data
@@ -287,7 +288,8 @@ class MainWindow(pswidg.QMainWindow):
             "timeWindow1": None,
             "cur1": cur1,
             "cur2": cur2,
-            "legend": legend
+            "legend": legend,
+            "overrideX": np.ndarray((0))
         }
         line.getViewBox().register(f'Канал №{ident+1}')
         self.channelComponents.append(compdict)
@@ -359,12 +361,13 @@ class MainWindow(pswidg.QMainWindow):
 
     def closeEvent(self, event):
         self.commandQueue.put_nowait('$QUIT')
-        for win in [self.curtool,self.cwindow,self.fmtEditor,self.rateDiag,self.fltEditor]:
+        for win in [self.curtool,self.cwindow,self.fmtEditor,self.rateDiag,self.fltEditor,self.csvdiag]:
             if win: win.close()
         return super().closeEvent(event)
 
     def saveSignalData(self):
-        fileName = pswidg.QFileDialog.getSaveFileName(self, "Зберегти сигнали", getcwd(), "Таблиця CSV (*.csv);;Всі файли (*.*)")[0]
+        fileName = pswidg.QFileDialog.getSaveFileName(self, "Зберегти сигнали", getcwd(), "Таблиця CSV (*.csv)")[0]
+        if not fileName: return
         with open(fileName, 'w') as file:
             writer = csv.writer(file, lineterminator='\n')
             for index in range(len(self.channelComponents)):
@@ -376,7 +379,8 @@ class MainWindow(pswidg.QMainWindow):
             datas = np.zeros((len(self.channelComponents)*2, max_len)) # TODO add X Axis override for custom data
             j = 0
             for comp in self.channelComponents:
-                times = np.linspace(0, len(comp['data'])/comp["discr"], max_len)
+                # print((len(comp['data'])-1)/comp["discr"])
+                times = np.round(np.linspace(0, (len(comp['data'])-1)/comp["discr"], max_len), 6)
                 data = comp['data'].copy()
                 data.resize(max_len)
                 datas[j] += times
@@ -385,25 +389,23 @@ class MainWindow(pswidg.QMainWindow):
 
             writer.writerows(datas.T)
     
-    def saveChannelConfigs(self):
-        fileName = pswidg.QFileDialog.getSaveFileName(self, "Зберегти налаштування каналів", getcwd(), "Файл JSON (*.json);;Всі файли (*.*)")[0]
-        superdict = {}
-        for i in range(len(self.channelComponents)):
-            configdict = {}
-            configdict['chName'] = self.channelComponents[i]['chName'].text()
+    def saveChannelConfig(self, i: int):
+        fileName = pswidg.QFileDialog.getSaveFileName(self, "Зберегти налаштування каналів", getcwd(), "Файл JSON (*.json)")[0]
+        if not fileName: return
+        configdict = {}
+        configdict['chName'] = self.channelComponents[i]['chName'].text()
 
-            for key,value in self.channelComponents[i].items():
-                if isinstance(value, (type(None), float, str)):
-                    configdict[key] = value
-
-            superdict[f'channel{i+1}'] = configdict
+        for key,value in self.channelComponents[i].items():
+            if isinstance(value, (type(None), float, str)):
+                configdict[key] = value
 
         with open(fileName, 'w') as file:
-            json.dump(superdict, file, indent=4)
+            json.dump(configdict, file, indent=4)
 
     def saveFilterConfigs(self):
         # Dict structure: channel1: {A: {}, B: {}, C: {}}
-        fileName = pswidg.QFileDialog.getSaveFileName(self, "Зберегти налаштування фільтрів", getcwd(), "Файл JSON (*.json);;Всі файли (*.*)")[0]
+        fileName = pswidg.QFileDialog.getSaveFileName(self, "Зберегти налаштування фільтрів", getcwd(), "Файл JSON (*.json)")[0]
+        if not fileName: return
         superdict = {}
         for i in range(len(self.channelComponents)):
             filtersdict = {}
@@ -414,6 +416,45 @@ class MainWindow(pswidg.QMainWindow):
         
         with open(fileName, 'w') as file:
             json.dump(superdict, file, indent=4)
+    
+    def loadChannelConfig(self, i: int):
+        fileName = pswidg.QFileDialog.getOpenFileName(self, "Завантажити налаштування каналів", getcwd(), "Файл JSON (*.json);;Всі файли (*.*)")[0]
+        if not fileName: return
+        with open(fileName, 'r') as file:
+            configdict = json.load(file)
+
+        for key, value in self.channelComponents[i].items():
+            if isinstance(value, (type(None), float, str)):
+                self.channelComponents[i][key] = configdict[key] # FIXME For now we use kind of naive loading.
+                #                 It will ignore any extraneous keys, but will fail if there is a missing key.
+                #                 Must add error messages.
+
+        self.channelComponents[i]['chName'].setText(configdict['chName'])
+
+    def loadSignalData(self):
+        fileName = pswidg.QFileDialog.getOpenFileName(self, "Завантажити сигнали", getcwd(), "Таблиця CSV (*.csv);;Всі файли (*.*)")[0]
+        if not fileName: return
+        self.csvdiag = CSVDataFmtDialog(self, fileName)
+        self.csvdiag.show()
+
+    def finalizeLoadingData(self, *, name: str, sep: str, times: list, datas: list):
+        print(name, times, datas)
+        csvTable = []
+        with open(name, 'r') as file:
+            reader = csv.reader(file, delimiter=sep)
+            for row in reader:
+                try:
+                    csvTable.append(list(map(float, row)))
+                except ValueError: pass # FIXME Lazy!
+
+        csvArray = np.asarray(csvTable)
+
+        for i in range(len(datas)):
+            if times:
+                self.channelComponents[i]['overrideX'] = csvArray.T[times[i]]
+            self.channelComponents[i]['data'] = csvArray.T[datas[i]]
+            self.updateChannelData(i)
+
 
 class FormatEditor(pswidg.QMainWindow):
     def __init__(self, mainwindow: MainWindow) -> None:
@@ -508,6 +549,10 @@ class ConfigWindow(pswidg.QMainWindow):
         titleLabel = pswidg.QLabel(f"Канал №{channel+1}:")
         titleLabel.setFont(importantFont)
 
+        # Overridden X axis warning
+        if self.mainwindow.channelComponents[self.channelNum]["overrideX"].size:
+            warning = pswidg.QLabel("Канал містить нерегулярну вісь часу.\nЧастота дискретизації застосовна лише до даних ПІСЛЯ цієї зони.")
+
         sub_chNameLabel = pswidg.QLabel("Назва каналу:")
         self.sub_chName = pswidg.QLineEdit(
             self.mainwindow.channelComponents[self.channelNum]['chName'].text()
@@ -562,6 +607,14 @@ class ConfigWindow(pswidg.QMainWindow):
         self.sub_timeWindow1.setValidator(doublesOnly)
         self.sub_timeWindow1.textChanged.connect(self.updateChannel)
 
+        saveBtn = pswidg.QPushButton("Зберегти налашт.")
+        saveBtn.clicked.connect(lambda: self.mainwindow.saveChannelConfig(self.channelNum))
+        saveBtn.setFixedWidth(INPUT_FIELDS_W*2)
+
+        loadBtn = pswidg.QPushButton("Завантажити налашт.")
+        loadBtn.clicked.connect(self.load)
+        loadBtn.setFixedWidth(INPUT_FIELDS_W*2)
+
         # subcontrols adding
         subctrlGridBox.addWidget(titleLabel,0,0)
         subctrlGridBox.addWidget(sub_chNameLabel,1,0)
@@ -578,8 +631,11 @@ class ConfigWindow(pswidg.QMainWindow):
         subctrlGridBox.addWidget(self.sub_timeWindow0,6,1)
         subctrlGridBox.addWidget(self.sub_timeWindow1Label,7,0)
         subctrlGridBox.addWidget(self.sub_timeWindow1,7,1)
+        subctrlGridBox.addWidget(saveBtn,8,0)
+        subctrlGridBox.addWidget(loadBtn,8,1)
+        if self.mainwindow.channelComponents[self.channelNum]["overrideX"].size:
+            subctrlGridBox.addWidget(warning, 9, 0)
         self.setCentralWidget(subctrl)
-        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
         self.setFixedSize(self.sizeHint())
 
     def updateChannel(self) -> None:
@@ -604,6 +660,73 @@ class ConfigWindow(pswidg.QMainWindow):
         if tw1: self.mainwindow.channelComponents[self.channelNum]['timeWindow1'] = qtfloat(tw1)
         else: self.mainwindow.channelComponents[self.channelNum]['timeWindow1'] = None
         self.mainwindow.updateChannelData(self.channelNum)
+
+    def load(self):
+        self.mainwindow.loadChannelConfig(self.channelNum)
+        self.close()
+
+class CSVDataFmtDialog(pswidg.QMainWindow):
+    def __init__(self, mainwindow: MainWindow, filename: str) -> None:
+        super().__init__()
+        self.mainwindow = mainwindow
+        self.filename = filename
+        self.setWindowTitle("Формат CSV")
+        maincontainer = pswidg.QWidget()
+        maingrid = pswidg.QGridLayout(maincontainer)
+        maingrid.setAlignment(Qt.AlignmentFlag.AlignTop)
+        maingrid.addWidget(pswidg.QLabel('Роздільник:'), 0, 0)
+
+        self.sepGetter = pswidg.QLineEdit(text=',')
+        self.sepGetter.setFixedWidth(INPUT_FIELDS_W)
+        maingrid.addWidget(self.sepGetter, 0, 1)
+
+        self.ignoreTime = pswidg.QCheckBox('Використовувати част. дискр. каналу')
+        self.ignoreTime.checkStateChanged.connect(self.updateTimeIgnorance)
+        maingrid.addWidget(self.ignoreTime, 1, 0)
+
+        self.timeCols = []
+        self.dataCols = []
+
+        for i in range(len(self.mainwindow.channelComponents)):
+            self.timeCols.append(pswidg.QLineEdit(text=str(2*i+1)))
+            maingrid.addWidget(pswidg.QLabel(f'Стовпець часу каналу {i+1}:'), 2*i+2, 0)
+            maingrid.addWidget(self.timeCols[i], 2*i+2, 1)
+            self.dataCols.append(pswidg.QLineEdit(text=str(2*i+2)))
+            maingrid.addWidget(pswidg.QLabel(f'Стовпець даних каналу {i+1}:'), 2*i+3, 0)
+            maingrid.addWidget(self.dataCols[i], 2*i+3, 1)
+
+            self.timeCols[i].setFixedWidth(INPUT_FIELDS_W)
+            self.timeCols[i].setValidator(positiveOnly)
+            self.dataCols[i].setFixedWidth(INPUT_FIELDS_W)
+            self.dataCols[i].setValidator(positiveOnly)
+
+        cancelBtn = pswidg.QPushButton('Скасувати')
+        # cancelBtn.setFixedWidth(INPUT_FIELDS_W)
+        cancelBtn.clicked.connect(self.close)
+        maingrid.addWidget(cancelBtn, 2*i+4, 0)
+
+        confirmBtn = pswidg.QPushButton('Підтвердити')
+        # confirmBtn.setFixedWidth(INPUT_FIELDS_W)
+        confirmBtn.clicked.connect(self.finalizeLoading)
+        maingrid.addWidget(confirmBtn, 2*i+4, 1)
+
+        self.setCentralWidget(maincontainer)
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
+
+    def finalizeLoading(self):
+        time_col_nums = []
+        data_col_nums = []
+        if not self.ignoreTime.isChecked():
+            for tcol in self.timeCols:
+                time_col_nums.append(int(tcol.text())-1)
+        for dcol in self.dataCols:
+            data_col_nums.append(int(dcol.text())-1)
+        self.mainwindow.finalizeLoadingData(name=self.filename, sep=self.sepGetter.text(), times=time_col_nums, datas=data_col_nums)
+        self.close()
+
+    def updateTimeIgnorance(self):
+        for timecol in self.timeCols:
+            timecol.setDisabled(self.ignoreTime.isChecked())
 
 class TextInputDialog(pswidg.QMainWindow):
     """A dialog window that asks the user to input a given piece of text and saves it to an attribute of the main window.
