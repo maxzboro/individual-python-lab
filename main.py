@@ -291,7 +291,7 @@ class MainWindow(pswidg.QMainWindow):
             "cur1": cur1,
             "cur2": cur2,
             "legend": legend,
-            "overrideX": np.ndarray((0))
+            "overrideX": False
         }
         line.getViewBox().register(f'Канал №{ident+1}')
         self.channelComponents.append(compdict)
@@ -423,7 +423,11 @@ class MainWindow(pswidg.QMainWindow):
         fileName = pswidg.QFileDialog.getOpenFileName(self, "Завантажити налаштування каналів", getcwd(), "Файл JSON (*.json);;Всі файли (*.*)")[0]
         if not fileName: return
         with open(fileName, 'r') as file:
-            configdict = json.load(file)
+            try:
+                configdict = json.load(file)
+            except json.decoder.JSONDecodeError:
+                pswidg.QMessageBox.critical(self, "Помилка", "Це не валідний файл JSON.")
+                return
 
         resetdict = {} # For rolling back any changes in case of failure
         resetname = self.channelComponents[i]['chName'].text()
@@ -449,7 +453,6 @@ class MainWindow(pswidg.QMainWindow):
         self.csvdiag.show()
 
     def finalizeLoadingData(self, *, name: str, sep: str, times: list, datas: list):
-        print(name, times, datas)
         csvTable = []
         lineno = 1
         with open(name, 'r') as file:
@@ -461,15 +464,18 @@ class MainWindow(pswidg.QMainWindow):
                     lineno += 1
                 except ValueError:
                     pswidg.QMessageBox.critical(self, "Помилка", f"""Виникла помилка під час відкриття файлу.
-                Впевніться, що дані не є пошкодженими.
-                Номер проблемного рядка: {lineno}""")
+Впевніться, що дані не є пошкодженими.
+Номер проблемного рядка: {lineno}""")
                     return # Prevents broken data from ever reaching our system
 
         csvArray = np.asarray(csvTable)
 
         for i in range(len(datas)):
             if times:
-                self.channelComponents[i]['overrideX'] = csvArray.T[times[i]]
+                self.channelComponents[i]['overrideX'] = True# csvArray.T[times[i]]
+                times_forw = np.copy(csvArray.T[times[i]][1:])
+                times_bckw = np.copy(csvArray.T[times[i]][:-1])
+                self.channelComponents[i]['discr'] = 1/np.mean(times_forw-times_bckw)
             self.channelComponents[i]['data'] = csvArray.T[datas[i]]
             self.updateChannelData(i)
 
@@ -477,7 +483,11 @@ class MainWindow(pswidg.QMainWindow):
         fileName = pswidg.QFileDialog.getOpenFileName(self, "Завантажити налаштування фільтрів", getcwd(), "Файл JSON (*.json);;Всі файли (*.*)")[0]
         if not fileName: return
         with open(fileName, 'r') as file:
-            superdict = json.load(file)
+            try:
+                superdict = json.load(file)
+            except json.decoder.JSONDecodeError:
+                pswidg.QMessageBox.critical(self, "Помилка", "Це не валідний файл JSON.")
+                return
 
         resetFC = deepcopy(self.filterComponents) # To reset any breakage
 
@@ -597,10 +607,6 @@ class ConfigWindow(pswidg.QMainWindow):
         titleLabel = pswidg.QLabel(f"Канал №{channel+1}:")
         titleLabel.setFont(importantFont)
 
-        # Overridden X axis warning
-        if self.mainwindow.channelComponents[self.channelNum]["overrideX"].size:
-            warning = pswidg.QLabel("Канал містить нерегулярну вісь часу.\nЧастота дискретизації застосовна лише до даних ПІСЛЯ цієї зони.")
-
         sub_chNameLabel = pswidg.QLabel("Назва каналу:")
         self.sub_chName = pswidg.QLineEdit(
             self.mainwindow.channelComponents[self.channelNum]['chName'].text()
@@ -681,8 +687,9 @@ class ConfigWindow(pswidg.QMainWindow):
         subctrlGridBox.addWidget(self.sub_timeWindow1,7,1)
         subctrlGridBox.addWidget(saveBtn,8,0)
         subctrlGridBox.addWidget(loadBtn,8,1)
-        if self.mainwindow.channelComponents[self.channelNum]["overrideX"].size:
-            subctrlGridBox.addWidget(warning, 9, 0)
+        if self.mainwindow.channelComponents[self.channelNum]["overrideX"]: # De-uglified override X warning
+            subctrlGridBox.addWidget(pswidg.QLabel("Канал містить власну вісь часу. Частота дискретизації керується нею."), 9, 0)
+            self.sub_discr.setDisabled(True)
         self.setCentralWidget(subctrl)
         self.setFixedSize(self.sizeHint())
 
