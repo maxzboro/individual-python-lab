@@ -52,6 +52,7 @@ class MainWindow(pswidg.QMainWindow):
         fileMenu.addAction("Зберегти сигнали").triggered.connect(self.saveSignalData)
         fileMenu.addAction("Зберегти фільтри").triggered.connect(self.saveFilterConfigs)
         fileMenu.addAction("Завантажити сигнали").triggered.connect(self.loadSignalData)
+        fileMenu.addAction("Завантажити фільтри").triggered.connect(self.loadFilterConfigs)
 
         toolsMenu.addAction("Курсори").triggered.connect(self.summonCursorTool) # Cursor picker and analyzer tool
         toolsMenu.addAction("Фільтри").triggered.connect(self.summonFilterTool) # Data filtering tool
@@ -454,6 +455,20 @@ class MainWindow(pswidg.QMainWindow):
                 self.channelComponents[i]['overrideX'] = csvArray.T[times[i]]
             self.channelComponents[i]['data'] = csvArray.T[datas[i]]
             self.updateChannelData(i)
+
+    def loadFilterConfigs(self):
+        fileName = pswidg.QFileDialog.getOpenFileName(self, "Завантажити налаштування фільтрів", getcwd(), "Файл JSON (*.json);;Всі файли (*.*)")[0]
+        if not fileName: return
+        with open(fileName, 'r') as file:
+            superdict = json.load(file)
+
+        for i in range(len(self.channelComponents)):
+            filtersdict = superdict[f'channel{i+1}']
+            for j in range(len(self.filterComponents[i])):
+                currentFilter = filtersdict[chr(j+65)]
+                self.filterComponents[i][j].type = currentFilter['type']
+                del currentFilter["type"]
+                self.filterComponents[i][j].argdict = currentFilter
 
 
 class FormatEditor(pswidg.QMainWindow):
