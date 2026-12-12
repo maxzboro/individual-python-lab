@@ -11,6 +11,7 @@ import colorsys
 import csv
 import json
 from os import getcwd
+from copy import deepcopy
 
 class MainWindow(pswidg.QMainWindow):
     def __init__(self) -> None:
@@ -424,13 +425,22 @@ class MainWindow(pswidg.QMainWindow):
         with open(fileName, 'r') as file:
             configdict = json.load(file)
 
+        resetdict = {} # For rolling back any changes in case of failure
+        resetname = self.channelComponents[i]['chName'].text()
+
         for key, value in self.channelComponents[i].items():
             if isinstance(value, (type(None), float, str)):
-                self.channelComponents[i][key] = configdict[key] # FIXME For now we use kind of naive loading.
-                #                 It will ignore any extraneous keys, but will fail if there is a missing key.
-                #                 Must add error messages.
+                try:
+                    resetdict[key] = value
+                    self.channelComponents[i][key] = configdict[key]
+                    self.channelComponents[i]['chName'].setText(configdict['chName'])
+                except KeyError:
+                    for key in resetdict:
+                        self.channelComponents[i][key] = resetdict[key]
+                        self.channelComponents[i]['chName'].setText(resetname)
+                    pswidg.QMessageBox.critical(self, "Помилка", "Файл конфігурації не є відповідним до формату налаштувань каналу.\nМоже, це налаштування фільтрів?")
+                    return
 
-        self.channelComponents[i]['chName'].setText(configdict['chName'])
 
     def loadSignalData(self):
         fileName = pswidg.QFileDialog.getOpenFileName(self, "Завантажити сигнали", getcwd(), "Таблиця CSV (*.csv);;Всі файли (*.*)")[0]
@@ -441,12 +451,19 @@ class MainWindow(pswidg.QMainWindow):
     def finalizeLoadingData(self, *, name: str, sep: str, times: list, datas: list):
         print(name, times, datas)
         csvTable = []
+        lineno = 1
         with open(name, 'r') as file:
             reader = csv.reader(file, delimiter=sep)
             for row in reader:
                 try:
+                    if row[0][0].isalpha(): continue # to skip labels
                     csvTable.append(list(map(float, row)))
-                except ValueError: pass # FIXME Lazy!
+                    lineno += 1
+                except ValueError:
+                    pswidg.QMessageBox.critical(self, "Помилка", f"""Виникла помилка під час відкриття файлу.
+                Впевніться, що дані не є пошкодженими.
+                Номер проблемного рядка: {lineno}""")
+                    return # Prevents broken data from ever reaching our system
 
         csvArray = np.asarray(csvTable)
 
@@ -462,13 +479,29 @@ class MainWindow(pswidg.QMainWindow):
         with open(fileName, 'r') as file:
             superdict = json.load(file)
 
+        resetFC = deepcopy(self.filterComponents) # To reset any breakage
+
         for i in range(len(self.channelComponents)):
-            filtersdict = superdict[f'channel{i+1}']
-            for j in range(len(self.filterComponents[i])):
-                currentFilter = filtersdict[chr(j+65)]
-                self.filterComponents[i][j].type = currentFilter['type']
-                del currentFilter["type"]
-                self.filterComponents[i][j].argdict = currentFilter
+            try:
+                filtersdict = superdict[f'channel{i+1}']
+                for j in range(len(self.filterComponents[i])):
+                    currentFilter = filtersdict[chr(j+65)]
+                    assert currentFilter['type'] in Filter.FILTER_ARGS_AND_TYPES.keys()
+                    assert currentFilter['approx'] in Filter.CHEBY_ARG_NAMES.keys()
+                    self.filterComponents[i][j].type = currentFilter['type']
+                    del currentFilter["type"]
+                    self.filterComponents[i][j].resetArgdict()
+                    assert self.filterComponents[i][j].argdict.keys() == currentFilter.keys()
+                    for key in self.filterComponents[i][j].argdict.keys():
+                        if key == "approx": continue
+                        assert float(currentFilter[key])>=0 # This will cause a ValueError or AssertionError if smth fails
+                    self.filterComponents[i][j].argdict = currentFilter
+            except (AssertionError, ValueError):
+                self.filterComponents = resetFC
+                pswidg.QMessageBox.critical(self, "Помилка", "Некоректні значення в параметрах фільтрів.")
+            except KeyError:
+                self.filterComponents = resetFC
+                pswidg.QMessageBox.critical(self, "Помилка", "Файл конфігурації не є відповідним до формату налаштувань фільтрів.\nМоже, це налаштування каналу?")
 
 
 class FormatEditor(pswidg.QMainWindow):
