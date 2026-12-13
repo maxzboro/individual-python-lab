@@ -258,7 +258,7 @@ class MainWindow(pswidg.QMainWindow):
         graph.setLabel('bottom', 'Час, сек.')
         graph.showGrid(True, True)
         legend = graph.addLegend()
-        line = graph.plot(np.empty(0), np.empty(0), name='Дані', symbol='o')
+        line = graph.plot(np.empty(0), np.empty(0), name='Дані')
         cur1 = graph.plot(np.empty(0), np.empty(0), symbol='t', name='Курсор 1')
         cur2 = graph.plot(np.empty(0), np.empty(0), symbol='s', name='Курсор 2')
         line.setSkipFiniteCheck(True) # It is highly doubtful that a device (e.g. a sensor) will give NaN or inf data
@@ -444,12 +444,13 @@ class MainWindow(pswidg.QMainWindow):
         resetname = self.channelComponents[i]['chName'].text()
 
         for key, value in self.channelComponents[i].items():
-            if isinstance(value, (type(None), float, str)):
+            if isinstance(value, (type(None), float, str)): # cловник ще містить посилання на об'єкти PySide6, вони не потрібні тут
                 try:
                     resetdict[key] = value
+                    assert type(self.channelComponents[i][key]) == type(configdict[key])
                     self.channelComponents[i][key] = configdict[key]
                     self.channelComponents[i]['chName'].setText(configdict['chName'])
-                except KeyError:
+                except (KeyError, AssertionError):
                     for key in resetdict:
                         self.channelComponents[i][key] = resetdict[key]
                         self.channelComponents[i]['chName'].setText(resetname)
@@ -759,7 +760,7 @@ class CSVDataFmtDialog(pswidg.QMainWindow):
             self.timeCols.append(pswidg.QLineEdit(text=str(i+1)))
             maingrid.addWidget(pswidg.QLabel(f'Стовпець часу каналу {i+1}:'), 2*i+2, 0)
             maingrid.addWidget(self.timeCols[i], 2*i+2, 1)
-            self.dataCols.append(pswidg.QLineEdit(text=str(i+5)))
+            self.dataCols.append(pswidg.QLineEdit(text=str(i+1+len(self.mainwindow.channelComponents))))
             maingrid.addWidget(pswidg.QLabel(f'Стовпець даних каналу {i+1}:'), 2*i+3, 0)
             maingrid.addWidget(self.dataCols[i], 2*i+3, 1)
 

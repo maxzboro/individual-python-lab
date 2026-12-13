@@ -8,7 +8,7 @@ import numpy as np
 print("Done importing.")
 import serial
 import struct
-from math import sin
+from math import sin, cos
 from time import sleep
 
 boldFont = QFont()
@@ -478,9 +478,9 @@ class UARTWorker(QRunnable):
                             fmt = ENDIAN_DICT[self.endianness]
                             for x in self.mainwindow.binFormat:
                                 fmt+=x
-                            self.mainwindow.dataQueue.put_nowait(struct.pack(fmt, TestCounter, 1/TestCounter, TestCounter**2, sin(TestCounter*0.05)))
+                            self.mainwindow.dataQueue.put_nowait(struct.pack(fmt, cos(TestCounter*0.05), sin(TestCounter*0.1)+cos(TestCounter*0.05), cos(TestCounter*0.05)+cos(TestCounter*0.1), sin(TestCounter*0.05)))
                         else:
-                            self.mainwindow.dataQueue.put_nowait(bytes(f'{TestCounter} {1/TestCounter} {TestCounter**2} {sin(TestCounter*0.05)}', encoding='ascii'))
+                            self.mainwindow.dataQueue.put_nowait(bytes(f'{cos(TestCounter*0.05)} {sin(TestCounter*0.1)+cos(TestCounter*0.05)} {cos(TestCounter*0.05)+cos(TestCounter*0.1)} {sin(TestCounter*0.05)}', encoding='ascii'))
                         TestCounter+=1
                     sleep(0.1) # to prevent GUI performance sagging by the thread
             except serial.SerialException as exc:
