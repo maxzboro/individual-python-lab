@@ -370,24 +370,35 @@ class MainWindow(pswidg.QMainWindow):
     def saveSignalData(self):
         fileName = pswidg.QFileDialog.getSaveFileName(self, "Зберегти сигнали", getcwd(), "Таблиця CSV (*.csv)")[0]
         if not fileName: return
-        with open(fileName, 'w') as file:
-            writer = csv.writer(file, lineterminator='\n')
-            for index in range(len(self.channelComponents)):
-                file.write(f"Time {index+1}, Channel {index+1}, ")
-            file.write('\n')
+        self.csvdiag = CSVDataFmtDialog(self, fileName, True)
+        self.csvdiag.show()
+
+    def finalizeSavingData(self, *, name: str, sep: str, times_pos: list, datas_pos: list):
+        with open(name, 'w') as file:
+            writer = csv.writer(file, lineterminator='\n', delimiter=sep)
+            labels = ['']*2*len(times_pos)
+
+            for j in range(len(times_pos)):
+                labels[times_pos[j]] = f'Time {j+1}'
+
+            for j in range(len(datas_pos)):
+                labels[datas_pos[j]] = f'Channel {j+1}'
+
+            writer.writerow(labels)
 
             max_len = max(map(lambda x: len(x['data']), self.channelComponents))
 
-            datas = np.zeros((len(self.channelComponents)*2, max_len)) # TODO add X Axis override for custom data
-            j = 0
-            for comp in self.channelComponents:
-                # print((len(comp['data'])-1)/comp["discr"])
+            datas = np.zeros((len(self.channelComponents)*2, max_len))
+            for j in range(len(times_pos)):
+                comp = self.channelComponents[j]
                 times = np.round(np.linspace(0, (len(comp['data'])-1)/comp["discr"], max_len), 6)
+                datas[times_pos[j]] = times
+
+            for j in range(len(datas_pos)):
+                comp = self.channelComponents[j]
                 data = comp['data'].copy()
                 data.resize(max_len)
-                datas[j] += times
-                datas[j+1] += data
-                j+=2
+                datas[datas_pos[j]] = data
 
             writer.writerows(datas.T)
     
@@ -721,11 +732,12 @@ class ConfigWindow(pswidg.QMainWindow):
         self.close()
 
 class CSVDataFmtDialog(pswidg.QMainWindow):
-    def __init__(self, mainwindow: MainWindow, filename: str) -> None:
+    def __init__(self, mainwindow: MainWindow, filename: str, save=False) -> None:
         super().__init__()
         self.mainwindow = mainwindow
         self.filename = filename
         self.setWindowTitle("Формат CSV")
+        self.save = save
         maincontainer = pswidg.QWidget()
         maingrid = pswidg.QGridLayout(maincontainer)
         maingrid.setAlignment(Qt.AlignmentFlag.AlignTop)
@@ -738,15 +750,16 @@ class CSVDataFmtDialog(pswidg.QMainWindow):
         self.ignoreTime = pswidg.QCheckBox('Використовувати част. дискр. каналу')
         self.ignoreTime.checkStateChanged.connect(self.updateTimeIgnorance)
         maingrid.addWidget(self.ignoreTime, 1, 0)
+        self.ignoreTime.setHidden(self.save)
 
         self.timeCols = []
         self.dataCols = []
 
         for i in range(len(self.mainwindow.channelComponents)):
-            self.timeCols.append(pswidg.QLineEdit(text=str(2*i+1)))
+            self.timeCols.append(pswidg.QLineEdit(text=str(i+1)))
             maingrid.addWidget(pswidg.QLabel(f'Стовпець часу каналу {i+1}:'), 2*i+2, 0)
             maingrid.addWidget(self.timeCols[i], 2*i+2, 1)
-            self.dataCols.append(pswidg.QLineEdit(text=str(2*i+2)))
+            self.dataCols.append(pswidg.QLineEdit(text=str(i+5)))
             maingrid.addWidget(pswidg.QLabel(f'Стовпець даних каналу {i+1}:'), 2*i+3, 0)
             maingrid.addWidget(self.dataCols[i], 2*i+3, 1)
 
@@ -776,7 +789,10 @@ class CSVDataFmtDialog(pswidg.QMainWindow):
                 time_col_nums.append(int(tcol.text())-1)
         for dcol in self.dataCols:
             data_col_nums.append(int(dcol.text())-1)
-        self.mainwindow.finalizeLoadingData(name=self.filename, sep=self.sepGetter.text(), times=time_col_nums, datas=data_col_nums)
+        if self.save:
+            self.mainwindow.finalizeSavingData(name=self.filename, sep=self.sepGetter.text(), times_pos=time_col_nums, datas_pos=data_col_nums)
+        else:
+            self.mainwindow.finalizeLoadingData(name=self.filename, sep=self.sepGetter.text(), times=time_col_nums, datas=data_col_nums)
         self.close()
 
     def updateTimeIgnorance(self):
