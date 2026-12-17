@@ -1,6 +1,7 @@
 from PySide6.QtGui import QIntValidator, QDoubleValidator, QFont
 import numpy as np
 import pyqtgraph as pqtg
+import re
 
 # Global aesthetic configs
 INPUT_FIELDS_W = 80
@@ -49,3 +50,22 @@ def process_time_window(twin: float, maxtime: float) -> float:
         return maxtime
     else:
         return twin if twin>=0 else maxtime+twin # negative means subtract from last
+
+def infer_times_and_chans(header: list[str]) -> tuple[list, list] | None:
+    times_p = [-1, -1, -1, -1]
+    datas_p = [-1, -1, -1, -1]
+    i = 0
+    for item in header:
+        if re.match('Time [1-4]', item):
+            times_p[int(item.split()[1])-1] = i
+        elif re.match('Channel [1-4]', item):
+            datas_p[int(item.split()[1])-1] = i
+        i+=1
+
+    times_r = [x for x in times_p if x!=-1]
+    datas_r = [x for x in datas_p if x!=-1]
+
+    if len(times_r)+len(datas_r) != len(header):
+        return None
+
+    return times_r, datas_r

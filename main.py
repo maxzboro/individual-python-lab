@@ -87,6 +87,8 @@ class MainWindow(pswidg.QMainWindow):
             'Channels': ('*1', '2', '3', '4')
         }
 
+        self.channelTriggers: list[QAction] = []
+
         self.portSubmenu: pswidg.QMenu = None
         self.disconnTrigger: QAction = None
 
@@ -103,6 +105,8 @@ class MainWindow(pswidg.QMainWindow):
                 action.setCheckable(True)
                 ag.addAction(action)
                 if item[0] == '*': action.setChecked(True)
+                if(key == 'Channels'):
+                    self.channelTriggers.append(action)
 
             self.uartConfigs[key] = ag
             ag.triggered.connect(self.updateChannelLayout if key=='Channels' else self.setUART)
@@ -461,6 +465,25 @@ class MainWindow(pswidg.QMainWindow):
     def loadSignalData(self):
         fileName = pswidg.QFileDialog.getOpenFileName(self, "Завантажити сигнали", getcwd(), "Таблиця CSV (*.csv);;Всі файли (*.*)")[0]
         if not fileName: return
+
+        try: # Autopilot opening files
+            with open(fileName, 'r') as file:
+                sample = file.read(4096) # this is an arbitrary value
+                dialect = csv.Sniffer().sniff(sample)
+                reader = csv.reader(file, dialect)
+                file.seek(0)
+                firstline = next(reader)
+                inferred_n_data = len(firstline) // 2
+
+            self.channelTriggers[inferred_n_data-1].trigger()
+
+            if inference := infer_times_and_chans(firstline):
+                self.finalizeLoadingData(name=fileName, sep=dialect.delimiter, times=inference[0], datas=inference[1])
+                return
+
+        except csv.Error:
+            pass
+
         self.csvdiag = CSVDataFmtDialog(self, fileName)
         self.csvdiag.show()
 
@@ -471,6 +494,7 @@ class MainWindow(pswidg.QMainWindow):
             reader = csv.reader(file, delimiter=sep)
             for row in reader:
                 try:
+                    if len(row)<2: raise ValueError
                     if row[0][0].isalpha(): continue # to skip labels
                     csvTable.append(list(map(float, row)))
                     lineno += 1
