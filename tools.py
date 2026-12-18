@@ -475,10 +475,12 @@ class UARTWorker(QRunnable):
                 else:
                     if isTesting:
                         if self.mainwindow.isBinaryMode:
-                            fmt = ENDIAN_DICT[self.endianness]
-                            for x in self.mainwindow.binFormat:
+                            fmt = ENDIAN_DICT[self.mainwindow.endianness]
+                            n = len(self.mainwindow.channelComponents)
+                            for x in self.mainwindow.binFormat[:n]:
                                 fmt+=x
-                            self.mainwindow.dataQueue.put_nowait(struct.pack(fmt, cos(TestCounter*0.05), sin(TestCounter*0.1)+cos(TestCounter*0.05), cos(TestCounter*0.05)+cos(TestCounter*0.1), sin(TestCounter*0.05)))
+                            testData = [cos(TestCounter*0.05), sin(TestCounter*0.1)+cos(TestCounter*0.05), cos(TestCounter*0.05)+cos(TestCounter*0.1), sin(TestCounter*0.05)]
+                            self.mainwindow.dataQueue.put_nowait(struct.pack(fmt, *testData[:n]))
                         else:
                             self.mainwindow.dataQueue.put_nowait(bytes(f'{cos(TestCounter*0.05)} {sin(TestCounter*0.1)+cos(TestCounter*0.05)} {cos(TestCounter*0.05)+cos(TestCounter*0.1)} {sin(TestCounter*0.05)}', encoding='ascii'))
                         TestCounter+=1

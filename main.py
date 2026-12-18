@@ -14,6 +14,7 @@ from os import getcwd
 from copy import deepcopy
 
 class MainWindow(pswidg.QMainWindow):
+    """This class controls the main window and handles the application's entire lifecycle. Needs no arguments."""
     def __init__(self) -> None:
         super().__init__()
 
@@ -33,7 +34,7 @@ class MainWindow(pswidg.QMainWindow):
         # anything else - tries to connect to that port with the given parameters.
 
         self.dataQueue = queue.Queue() # to prevent the UARTWorker raising RuntimeErrors due to the widget already being destroyed
-        self.curtool = None # window handle stubs, to be later destroyed by cleanup
+        self.curtool = None # window handle stubs, to be later destroyed by cleanup when exiting the program
         self.cwindow = None
         self.fmtEditor = None
         self.rateDiag = None
@@ -87,10 +88,10 @@ class MainWindow(pswidg.QMainWindow):
             'Channels': ('*1', '2', '3', '4')
         }
 
-        self.channelTriggers: list[QAction] = []
+        self.channelTriggers: list[QAction] = [] # For automatic channel expansion/contraction
 
         self.portSubmenu: pswidg.QMenu = None
-        self.disconnTrigger: QAction = None
+        self.disconnTrigger: QAction = None # For automatic disconnect
 
         for key in uartgen_dict:
             ag = QActionGroup(self)
@@ -111,7 +112,7 @@ class MainWindow(pswidg.QMainWindow):
             self.uartConfigs[key] = ag
             ag.triggered.connect(self.updateChannelLayout if key=='Channels' else self.setUART)
 
-        # Separator setter
+        # Format setter
         setFormat = uartMenu.addAction('Задати формат...')
         setFormat.triggered.connect(self.summonFormatEditor)
         setCustomBaud = uartMenu.addAction('Нестандартний бодрейт...')
@@ -150,32 +151,36 @@ class MainWindow(pswidg.QMainWindow):
         self.dataPullTimer.start()
 
     def summonFormatEditor(self) -> None:
+        """Summons the format editor window."""
         self.fmtEditor = FormatEditor(self)
         self.fmtEditor.show()
 
     def setBaudrateDialog(self) -> None:
+        """Summons the set baudrate dialog."""
         self.rateDiag = TextInputDialog(self, 'customBaudrate', "Введіть бодрейт", \
                                         "Введіть швидкість передачі даних", numtype='n',\
                                         default=str(self.customBaudrate), after=self.setBaudrateAfter)
         self.rateDiag.show()
 
     def setBaudrateAfter(self) -> None:
-        self.uartConfigs['Baudrate'].checkedAction().setChecked(False)
+        """Executed by the set baudrate dialog, to apply the changes."""
+        self.uartConfigs['Baudrate'].checkedAction().setChecked(False) # if no actions are checked, this tells the prog to override baudrate
         self.setUART()
 
     def pullData(self) -> None:
+        """Pull all data from the data queue and invoke channel update routines."""
         while not self.dataQueue.empty():
             databytes = self.dataQueue.get_nowait()
             sep = self.separator
             try:
+                nChannels = len(self.channelComponents)
                 if self.isBinaryMode:
                     fmt = ENDIAN_DICT[self.endianness]
-                    for x in self.binFormat:
+                    for x in self.binFormat[:nChannels]:
                         fmt+=x
                     dataIn = struct.unpack(fmt, databytes)
                 else:
                     dataIn = str(databytes, encoding=self.encoding).split(sep if sep else ' ')
-                nChannels = len(self.channelComponents)
 
                 for i in range(min(len(dataIn), nChannels)):
                     try:
@@ -190,6 +195,10 @@ class MainWindow(pswidg.QMainWindow):
                     self.status.showMessage(f'Забагато даних на вході, відображаються {nChannels}/{len(dataIn)} каналів.')
             except UnicodeDecodeError:
                 self.status.showMessage(f'⚠️ Неможливо декодувати символи.')
+            except LookupError:
+                self.status.showMessage(f'⚠️ Некоректне кодування.')
+            except struct.error:
+                self.status.showMessage(f'⚠️ Сигнал не є відповідним формату, заданому в налаштуваннях.')
     
     def updateChannelData(self, i: int) -> None:
         """Updates the given channel's data graph."""
